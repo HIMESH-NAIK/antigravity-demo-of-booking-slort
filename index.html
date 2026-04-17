@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign In - SmartResource</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="auth-wrapper" style="min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 2rem;">
+    <div class="card" style="width: 100%; max-width: 440px; text-align: center;">
+      <div class="mb-4">
+        <h1 class="nav-brand" style="justify-content: center; font-size: 2.5rem;">SmartResource</h1>
+        <p class="text-muted mt-2">Elite Resource Allocation Platform</p>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Email Address</label>
+        <input type="email" id="email" class="form-control" placeholder="admin@university.edu">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Password</label>
+        <input type="password" id="password" class="form-control" placeholder="••••••••">
+      </div>
+
+      <button id="loginBtn" onclick="handleMockLogin()" class="btn btn-primary" style="width: 100%;">Access System</button>
+      
+      <div class="mt-4" style="border-top: 1px solid var(--border); padding-top: 1.5rem;">
+        <p style="font-size: 0.85rem; color: var(--text-muted);">Internal Access Only</p>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="script.js"></script>
+</body>
+</html>

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Booking - SmartResource</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="system-marquee">
+    <div class="marquee-content">🏙️ CAMPUS HUB: BOOKINGS ACTIVE • VIEW YOUR RESERVATIONS BELOW • LIVE UPDATES ENABLED • </div>
+  </div>
+  <div id="pageLoader" class="page-loader" style="position:fixed; inset:0; background:var(--bg); z-index:9999; display:flex; align-items:center; justify-content:center;">
+    <div class="spinner"></div>
+  </div>
+
+  <nav class="navbar">
+    <div class="nav-brand">🏛️ SmartResource</div>
+    <div class="nav-profile-info d-flex align-center"></div>
+  </nav>
+
+  <main class="container mt-4">
+    <div class="mb-4 d-flex justify-between align-center">
+        <div>
+            <button onclick="goToDashboard()" style="background:none; border:none; cursor:pointer; color: var(--primary); font-weight: 700;">← Back to Dashboard</button>
+            <h1 class="mt-4">Resource Booking</h1>
+            <p class="text-muted">Select your target resource and date to view real-time slot availability.</p>
+        </div>
+        <div class="card" style="padding: 0.5rem 1rem; border-radius: 12px; display: flex; align-items: center; gap: 0.5rem; width: 300px;">
+            <span style="opacity: 0.5;">🔍</span>
+            <input type="text" id="resourceSearch" placeholder="Filter resources..." style="background:none; border:none; outline:none; color:white; font-size: 0.85rem; width: 100%;">
+        </div>
+    </div>
+
+    <div class="grid-2">
+        <div class="card" style="position:relative;">
+            <h3>1. Parameters</h3>
+            <p class="text-muted mb-4">Choose resource and date.</p>
+
+            <div class="form-group">
+                <label class="form-label">Available Resources</label>
+                <select id="resourceSelect" class="form-control">
+                    <option value="room-101">Classroom 101</option>
+                    <option value="room-102">Classroom 102</option>
+                    <option value="lab-1">Research Lab 1 (Faculty Only)</option>
+                    <option value="meeting-a">Meeting Room A (Faculty Only)</option>
+                    <option value="bed-1">Hospital Bed 1 (Faculty Only)</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">Reservation Date</label>
+                <input type="date" id="bookingDate" class="form-control" value="2026-04-18">
+            </div>
+
+            <div style="background: rgba(255,255,255,0.03); padding: 1.5rem; border-radius: 8px;">
+                <p style="font-size: 0.8rem; margin-bottom: 0.5rem; font-weight:700;">DAILY CAPACITY</p>
+                <div id="remainingCapacity" style="font-weight: 800; font-size: 1.1rem; margin-bottom: 1rem; color: var(--success);">
+                    Calculating...
+                </div>
+                <div class="d-flex gap-3" style="font-size: 0.75rem;">
+                    <span style="color: var(--success);">🟢 Available</span>
+                    <span style="color: var(--error);">🔴 Booked</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="card" style="position:relative;">
+            <h3>2. Availability</h3>
+            <p class="text-muted mb-4">Instant booking on slot selection.</p>
+            
+            <div id="slotsGrid" class="time-slots">
+                <div class="time-slot available">09:00 AM</div>
+                <div class="time-slot available">10:00 AM</div>
+                <div class="time-slot available">11:00 AM</div>
+                <div class="time-slot available">12:00 PM</div>
+                <div class="time-slot available">01:00 PM</div>
+                <div class="time-slot available">02:00 PM</div>
+                <div class="time-slot available">03:00 PM</div>
+                <div class="time-slot available">04:00 PM</div>
+            </div>
+
+            <div id="selectionSummary" class="animate-in" style="display: none; margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--border);">
+                <div class="d-flex justify-between align-center mb-4">
+                    <div>
+                        <p id="selectionCount" style="font-weight: 800; font-size: 1.1rem; color: var(--primary);">0 Slots Selected</p>
+                        <p class="text-muted" style="font-size: 0.75rem;">Limit: 4 slots per booking</p>
+                    </div>
+                    <button onclick="finalizeBooking()" class="btn btn-primary" style="box-shadow: 0 0 20px rgba(99, 102, 241, 0.4);">Confirm Reservation</button>
+                </div>
+            </div>
+
+            <div id="bookingProcess" style="display:none; position:absolute; inset:0; background:rgba(15,23,42,0.8); backdrop-filter:blur(4px); align-items:center; justify-content:center; z-index:10; border-radius:var(--radius-lg);">
+                <div class="spinner"></div>
+            </div>
+        </div>
+    </div>
+  </main>
+
+  <script type="module" src="script.js"></script>
+</body>
+</html>

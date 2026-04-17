@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Panel - SmartResource</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="system-marquee">
+    <div class="marquee-content">🌍 ADMIN NODE: MONITORING 5 RESOURCE CLUSTERS • 0 PENDING OVERWRITES • SYSTEM UPTIME 99.9% • SECURITY PROTOCOLS ACTIVE • </div>
+  </div>
+  <div id="pageLoader" class="page-loader" style="position:fixed; inset:0; background:var(--bg); z-index:9999; display:flex; align-items:center; justify-content:center;">
+    <div class="spinner"></div>
+  </div>
+
+  <div class="sidebar-layout">
+    <aside class="sidebar">
+        <h2 class="nav-brand mb-4">SmartResource</h2>
+        <nav class="d-flex flex-column gap-3">
+            <div class="badge" style="background:rgba(255,255,255,0.05); cursor:pointer; padding:1rem; text-align:left;">Resource Management</div>
+            <div class="badge" style="background:transparent; cursor:pointer; padding:1rem; text-align:left; color:var(--text-muted);">Booking Logs</div>
+            <div class="badge" style="background:transparent; cursor:pointer; padding:1rem; text-align:left; color:var(--text-muted);">User Records</div>
+            <div class="badge" style="background:transparent; cursor:pointer; padding:1rem; text-align:left; color:var(--text-muted);">System Health</div>
+        </nav>
+        <button onclick="handleLogout()" class="btn btn-outline" style="width:100%; margin-top: auto;">Logout</button>
+    </aside>
+
+    <main style="flex:1; padding:3rem;">
+        <div class="d-flex justify-between align-center mb-4">
+            <div>
+                <h1>Global Administration</h1>
+                <p class="text-muted">High-level control of campus resource nodes.</p>
+            </div>
+            <button class="btn btn-primary">+ Add Node</button>
+        </div>
+
+        <!-- System Intelligence Hub -->
+        <div class="grid-4 mb-4">
+            <div class="card" style="padding: 1.5rem;">
+                <p class="text-muted" style="font-size: 0.75rem; font-weight: 700;">DAILY TOTAL</p>
+                <div id="statTotalBookings" style="font-size: 1.8rem; font-weight: 800; margin-top: 0.5rem;">0</div>
+                <p style="font-size: 0.7rem; color: var(--success); margin-top:0.2rem;">Reservations Today</p>
+            </div>
+            <div class="card" style="padding: 1.5rem;">
+                <p class="text-muted" style="font-size: 0.75rem; font-weight: 700;">SYSTEM LOAD</p>
+                <div id="statSystemLoad" style="font-size: 1.8rem; font-weight: 800; margin-top: 0.5rem;">0%</div>
+                <p style="font-size: 0.7rem; color: var(--accent); margin-top:0.2rem;">Capacity Efficiency</p>
+            </div>
+            <div class="card" style="padding: 1.5rem;">
+                <p class="text-muted" style="font-size: 0.75rem; font-weight: 700;">BUSY ZONE</p>
+                <div id="statTopResource" style="font-size: 1.2rem; font-weight: 800; margin-top: 0.5rem; text-transform:uppercase;">...</div>
+                <p style="font-size: 0.7rem; color: var(--primary); margin-top:0.2rem;">Top Resource</p>
+            </div>
+            <div class="card" style="padding: 1.5rem; background: linear-gradient(135deg, #1e293b, #0f172a);">
+                <p class="text-muted" style="font-size: 0.75rem; font-weight: 700;">LIVE USERS</p>
+                <div style="font-size: 1.8rem; font-weight: 800; margin-top: 0.5rem;">ACTIVE</div>
+                <p style="font-size: 0.7rem; color: var(--success); margin-top:0.2rem;">System Health: 100%</p>
+            </div>
+        </div>
+
+        <div class="card" style="padding:0; overflow:hidden;">
+            <table style="width:100%; border-collapse:collapse; text-align:left;">
+                <thead style="background:rgba(255,255,255,0.02);">
+                    <tr>
+                        <th style="padding:1rem 2rem;">RESOURCE ID</th>
+                        <th style="padding:1rem 2rem;">CLUSTER</th>
+                        <th style="padding:1rem 2rem;">STATUS</th>
+                        <th style="padding:1rem 2rem; text-align:right;">ACTION</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr style="border-top:1px solid var(--border);">
+                        <td style="padding:1.5rem 2rem;"><strong>ROOM-101</strong></td>
+                        <td style="padding:1.5rem 2rem;">North Block</td>
+                        <td style="padding:1.5rem 2rem;">
+                            <div style="font-size: 0.75rem; margin-bottom: 0.3rem;">Capacity: 40%</div>
+                            <div style="width: 100px; height: 6px; background: rgba(255,255,255,0.05); border-radius: 3px; overflow: hidden;">
+                                <div style="width: 40%; height: 100%; background: var(--primary);"></div>
+                            </div>
+                        </td>
+                        <td style="padding:1.5rem 2rem; text-align:right;"><button class="btn btn-outline" style="padding:0.3rem 0.6rem;">Edit</button></td>
+                    </tr>
+                    <tr style="border-top:1px solid var(--border);">
+                        <td style="padding:1.5rem 2rem;"><strong>LAB-01</strong></td>
+                        <td style="padding:1.5rem 2rem;">Science Wing</td>
+                        <td style="padding:1.5rem 2rem;">
+                            <div style="font-size: 0.75rem; margin-bottom: 0.3rem;">Capacity: 20%</div>
+                            <div style="width: 100px; height: 6px; background: rgba(255,255,255,0.05); border-radius: 3px; overflow: hidden;">
+                                <div style="width: 20%; height: 100%; background: var(--success);"></div>
+                            </div>
+                        </td>
+                        <td style="padding:1.5rem 2rem; text-align:right;"><button class="btn btn-outline" style="padding:0.3rem 0.6rem;">Edit</button></td>
+                    </tr>
+                    <tr style="border-top:1px solid var(--border);">
+                        <td style="padding:1.5rem 2rem;"><strong>BED-01</strong></td>
+                        <td style="padding:1.5rem 2rem;">Campus Clinic</td>
+                        <td style="padding:1.5rem 2rem;">
+                            <div style="font-size: 0.75rem; margin-bottom: 0.3rem;">Capacity: 80%</div>
+                            <div style="width: 100px; height: 6px; background: rgba(255,255,255,0.05); border-radius: 3px; overflow: hidden;">
+                                <div style="width: 80%; height: 100%; background: var(--error);"></div>
+                            </div>
+                        </td>
+                        <td style="padding:1.5rem 2rem; text-align:right;"><button class="btn btn-outline" style="padding:0.3rem 0.6rem;">Edit</button></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Intelligence Grid -->
+        <div class="grid-2 mt-4 no-skeleton">
+            <div class="card">
+                <h3 class="nav-brand" style="font-size: 1.1rem; margin-bottom: 1.5rem;">Resource Saturation</h3>
+                <div id="saturationHeatmap" style="display: flex; flex-direction: column; gap: 1rem;">
+                    <!-- JS Generated Heatmap -->
+                </div>
+            </div>
+
+            <div class="card">
+                <h3 class="nav-brand" style="font-size: 1.1rem; margin-bottom: 1.5rem;">Live Activity Stream</h3>
+                <div id="adminLiveLogs" style="max-height: 300px; overflow-y: auto; padding-right: 0.5rem; display: flex; flex-direction: column; gap: 0.75rem;">
+                    <!-- JS Generated Logs -->
+                </div>
+            </div>
+        </div>
+    </main>
+  </div>
+
+  <script type="module" src="script.js"></script>
+</body>
+</html>

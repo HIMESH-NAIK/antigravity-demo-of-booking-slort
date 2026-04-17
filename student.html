@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Student Hub - SmartResource</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="system-marquee">
+    <div class="marquee-content">⚠️ SYSTEM STATUS: ALL CAMPUS NODES OPERATIONAL • RESEARCH LAB 1 UNDER MAINTENANCE UNTIL 16:00 • NEW CLASSROOMS ADDED IN NORTH BLOCK • </div>
+  </div>
+  <div id="pageLoader" class="page-loader" style="position:fixed; inset:0; background:var(--bg); z-index:9999; display:flex; align-items:center; justify-content:center;">
+    <div class="spinner"></div>
+  </div>
+
+  <nav class="navbar">
+    <div class="nav-brand">🏛️ SmartResource</div>
+    <div class="nav-profile-info d-flex align-center"></div>
+  </nav>
+
+  <main class="container mt-4">
+    <div class="grid-2">
+        <!-- Live Updates -->
+        <section>
+            <h3 class="mb-4">Live Updates</h3>
+            <div id="notificationList"></div>
+        </section>
+
+        <!-- Main Actions -->
+        <section>
+            <div class="mb-4">
+                <h1>Student Portal</h1>
+                <p class="text-muted">Students have restricted access to Classrooms and Study Halls.</p>
+            </div>
+
+            <div class="card mb-4" style="border-left: 4px solid var(--primary);">
+                <h3>Classrooms</h3>
+                <p class="text-muted" style="margin-bottom: 1.5rem;">Book academic halls for group discussions or peer learning.</p>
+                <a href="booking.html" class="btn btn-primary" style="width: 100%;">Find Available Classrooms</a>
+            </div>
+
+            <div>
+                <h3 class="mb-2">Active Reservations</h3>
+                <div id="myBookingsList"></div>
+            </div>
+        </section>
+    </div>
+  </main>
+
+  <script type="module" src="script.js"></script>
+</body>
+</html>

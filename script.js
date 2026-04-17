@@ -1,699 +1,838 @@
-import { auth, db } from "./firebase-init.js";
-import { 
-    collection, addDoc, onSnapshot, query, where, deleteDoc, doc, getDocs, orderBy, limit, Timestamp 
-} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+/* ===================================
+   SMART RESOURCE BOOKING SYSTEM - JAVASCRIPT
+   =================================== */
 
-// --- Global Configuration ---
-const protectedPages = ['student.html', 'faculty.html', 'booking.html', 'admin.html', 'role.html'];
-let currentUser = null;
+// ===================================
+// DATA MANAGEMENT
+// ===================================
 
-// --- Fail-Safe Mock DB (LocalStorage Backup) ---
-const MOCK_DB = {
-    bookings: JSON.parse(localStorage.getItem('mock_bookings') || '[]'),
-    announcements: JSON.parse(localStorage.getItem('mock_announcements') || '[]'),
-    
-    save() {
-        localStorage.setItem('mock_bookings', JSON.stringify(this.bookings));
-        localStorage.setItem('mock_announcements', JSON.stringify(this.announcements));
-    },
-    
-    async addDoc(colName, data) {
-        data.id = 'mock_' + Math.random().toString(36).substr(2, 9);
-        data.timestamp = data.timestamp || { seconds: Date.now() / 1000 };
-        this[colName].unshift(data);
-        this.save();
-        return { id: data.id };
-    },
-    
-    onSnapshot(colName, filters, callback) {
-        const notify = () => {
-            let filtered = this[colName];
-            if (filters.roomId) filtered = filtered.filter(b => b.roomId === filters.roomId);
-            if (filters.date) filtered = filtered.filter(b => b.date === filters.date);
-            if (filters.userId) filtered = filtered.filter(b => b.userId === filters.userId);
-            callback({ empty: filtered.length === 0, size: filtered.length, forEach: (fn) => filtered.forEach(d => fn({ data: () => d, id: d.id })) });
-        };
-        notify();
-        return setInterval(notify, 1000); // Poll for "real-time" feel
-    },
-
-    async getDocs(colName, filters) {
-        let filtered = this[colName];
-        if (filters.roomId) filtered = filtered.filter(b => b.roomId === filters.roomId);
-        if (filters.date) filtered = filtered.filter(b => b.date === filters.date);
-        return { size: filtered.length };
-    },
-
-    async deleteDoc(colName, id) {
-        this[colName] = this[colName].filter(d => d.id !== id);
-        this.save();
+// Initialize localStorage with default data
+function initializeData() {
+    if (!localStorage.getItem('bookings')) {
+        localStorage.setItem('bookings', JSON.stringify([]));
     }
-};
-
-const isCloudActive = () => {
-    try { return db && db.type === 'firestore'; } catch(e) { return false; }
-};
-
-// --- Auth & Routing Engine ---
-function handleRouting() {
-    const isLoggedIn = localStorage.getItem('isLoggedIn') === 'true';
-    const email = localStorage.getItem('userEmail');
-    const role = localStorage.getItem('userRole');
-    const path = window.location.pathname.split('/').pop() || 'index.html';
-
-    // 1. Visitor Mode (Not Logged In)
-    if (!isLoggedIn) {
-        if (path !== 'index.html') {
-            window.location.href = 'index.html';
-        }
-        return;
-    }
-
-    // 2. Authenticated Mode (Logged In)
-    if (isLoggedIn) {
-        // If on login page, push forward
-        if (path === 'index.html') {
-            window.location.href = role ? `${role}.html` : 'role.html';
-            return;
-        }
-
-        // If logged in but no role, must select role
-        if (!role && path !== 'role.html') {
-            window.location.href = 'role.html';
-            return;
-        }
-
-        // Role-based page protection (Strict Guards)
-        if (role === 'student') {
-            const forbidden = ['faculty.html', 'admin.html'];
-            if (forbidden.includes(path)) { window.location.href = 'student.html'; return; }
-        }
-        if (role === 'faculty') {
-            const forbidden = ['admin.html'];
-            if (forbidden.includes(path)) { window.location.href = 'faculty.html'; return; }
-        }
-        // Admin has full access
-    }
-
-    // Initialize Dashboard Data
-    if (email) currentUser = { email, uid: email };
-    updateNavbar();
-    loadAnnouncements();
-    loadMyBookings();
-    if (path === 'admin.html') loadAdminAnalytics();
-    revealPage();
-}
-
-function revealPage() {
-    const loader = document.getElementById('pageLoader');
-    if (loader) {
-        loader.style.opacity = '0';
-        setTimeout(() => {
-            loader.style.display = 'none';
-        }, 300);
+    if (!localStorage.getItem('users')) {
+        localStorage.setItem('users', JSON.stringify([]));
     }
 }
 
-// --- Safe Timestamp Helper ---
-function getSafeTimestamp() {
-    try {
-        if (isCloudActive()) return Timestamp.now();
-    } catch(e) {}
-    return { seconds: Math.floor(Date.now() / 1000) };
+// Get all bookings from localStorage
+function getBookings() {
+    return JSON.parse(localStorage.getItem('bookings') || '[]');
 }
 
-// --- Auth Actions ---
-window.handleMockLogin = function() {
-    const emailInput = document.getElementById('email');
-    const loginBtn = document.getElementById('loginBtn');
-    const email = emailInput?.value.trim();
-
-    if (!email) {
-        showToast("Enter a valid email", "error");
-        return;
-    }
-
-    // Performance & Stability Guard
-    if (loginBtn) {
-        loginBtn.disabled = true;
-        loginBtn.classList.add('btn-loading');
-        loginBtn.innerText = "Authenticating...";
-    }
-
-    // Simulate instant secure transition
-    setTimeout(() => {
-        localStorage.setItem('isLoggedIn', 'true');
-        localStorage.setItem('userEmail', email);
-        showToast("Access Granted", "success");
-        window.location.href = 'role.html';
-    }, 600);
-};
-
-window.handleLogout = function() {
-    localStorage.removeItem('isLoggedIn');
-    localStorage.removeItem('userEmail');
-    localStorage.removeItem('userRole');
-    window.location.href = 'index.html';
-};
-
-window.selectRole = function(role) {
-    if (localStorage.getItem('isLoggedIn') !== 'true') {
-        window.location.href = 'index.html';
-        return;
-    }
-    localStorage.setItem('userRole', role);
-    window.location.href = `${role}.html`;
-};
-
-window.goToDashboard = function() {
-    const role = localStorage.getItem('userRole');
-    window.location.href = role ? `${role}.html` : 'role.html';
-};
-
-function updateNavbar() {
-    const info = document.querySelector('.nav-profile-info');
-    if (!info) return;
-
-    if (currentUser) {
-        const role = localStorage.getItem('userRole') || 'User';
-        info.innerHTML = `
-            <span class="badge" style="margin-right: 1rem;">${role}</span>
-            <span style="font-weight: 500; font-size: 0.85rem; margin-right: 1.5rem;">${currentUser.email}</span>
-            <button onclick="handleLogout()" class="btn btn-outline" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;">Exit</button>
-        `;
-    }
+// Save bookings to localStorage
+function saveBookings(bookings) {
+    localStorage.setItem('bookings', JSON.stringify(bookings));
+    updateDashboardStats();
 }
 
-// --- Live Announcements ---
-window.postManualBroadcast = async function() {
-    const msgInput = document.getElementById('broadcastMsg');
-    const msg = msgInput?.value.trim();
-    if (!msg) { showToast("Message empty", "error"); return; }
-    
-    try {
-        const payload = {
-            title: "FACULTY ANNOUNCEMENT",
-            message: msg,
-            type: "manual",
-            timestamp: getSafeTimestamp()
-        };
-        if (isCloudActive()) {
-            await addDoc(collection(db, "announcements"), payload);
-        } else {
-            await MOCK_DB.addDoc('announcements', payload);
-        }
-        msgInput.value = '';
-        showToast("Broadcast Sent!", "success");
-    } catch (e) { showToast("Message broadcasted locally (Cloud Offline)", "success"); }
-};
-
-async function postBroadcast(resource, date, slot) {
-    const payload = {
-        title: "Resource Locked",
-        message: `${currentUser.email.split('@')[0]} booked ${resource.toUpperCase()} (${date} @ ${slot})`,
-        timestamp: Timestamp.now()
-    };
-    try {
-        if (isCloudActive()) await addDoc(collection(db, "announcements"), payload);
-        else await MOCK_DB.addDoc('announcements', payload);
-    } catch (e) { console.error(e); }
+// Get all users from localStorage
+function getUsers() {
+    return JSON.parse(localStorage.getItem('users') || '[]');
 }
 
-function loadAnnouncements() {
-    const list = document.getElementById('notificationList');
-    if (!list) return;
-
-    if (isCloudActive()) {
-        const q = query(collection(db, "announcements"), orderBy("timestamp", "desc"), limit(4));
-        onSnapshot(q, (snap) => renderAnnouncements(snap));
-    } else {
-        MOCK_DB.onSnapshot('announcements', {}, (snap) => renderAnnouncements(snap));
-    }
+// Save users to localStorage
+function saveUsers(users) {
+    localStorage.setItem('users', JSON.stringify(users));
 }
 
-function renderAnnouncements(snap) {
-    const list = document.getElementById('notificationList');
-    if (snap.empty) {
-        list.innerHTML = `
-            <div class="empty-state animate-in">
-                <div class="empty-state-icon">📭</div>
-                <div class="empty-state-title">No Updates Yet</div>
-                <div class="empty-state-msg">You're all caught up with campus events.</div>
-            </div>
-        `;
-        return;
-    }
-    list.innerHTML = '';
-    let delay = 1;
-    snap.forEach(d => {
-        const data = d.data();
-        const isManual = data.type === 'manual';
-        const isPriority = data.title === 'PRIORITY OVERRIDE';
-        list.innerHTML += `
-            <div class="card animate-in stagger-${delay}" style="padding: 1.25rem; margin-bottom: 0.75rem; background: ${isPriority ? 'rgba(239, 68, 68, 0.05)' : 'rgba(255,255,255,0.03)'}; border-left: 4px solid ${isPriority ? 'var(--error)' : 'var(--primary)'}">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.5rem;">
-                    <strong style="color: ${isPriority ? 'var(--error)' : 'var(--primary)'}; font-size:0.75rem;">${data.title}</strong>
-                    <small style="color: var(--text-muted); font-size:0.7rem;">${isManual ? 'MANUAL' : 'SYSTEM'}</small>
-                </div>
-                <p style="font-size:0.85rem; margin:0;">${data.message}</p>
-            </div>
-        `;
-        if (delay < 4) delay++;
-    });
+// Get current logged-in user
+function getCurrentUser() {
+    const user = localStorage.getItem('currentUser');
+    return user ? JSON.parse(user) : null;
 }
 
-// --- Instant Booking Flow ---
-let currentUnsub = null;
+// ===================================
+// OTP & AUTHENTICATION
+// ===================================
 
-// --- Multi-Slot Selection Logic ---
-let selectedSlots = [];
+let generatedOTP = '';
+let registeredEmail = '';
 
-async function syncBookingGrid(roomId, date) {
-    if (currentUnsub) {
-        if (typeof currentUnsub === 'function') currentUnsub();
-        else clearInterval(currentUnsub);
-    }
-    const grid = document.getElementById('slotsGrid');
-    const capElement = document.getElementById('remainingCapacity');
-    if (!grid) return;
-
-    selectedSlots = [];
-    updateSelectionUI();
-
-    const filters = { roomId, date };
-    const onResult = (snap) => renderGrid(snap, capElement, grid);
-
-    if (isCloudActive()) {
-        const q = query(collection(db, "bookings"), where("roomId", "==", roomId), where("date", "==", date));
-        currentUnsub = onSnapshot(q, onResult);
-    } else {
-        currentUnsub = MOCK_DB.onSnapshot('bookings', filters, onResult);
-    }
+// Generate random 6-digit OTP
+function generateOTP() {
+    return Math.floor(100000 + Math.random() * 900000).toString();
 }
 
-function renderGrid(snap, capElement, grid) {
-    const slots = document.querySelectorAll('.time-slot');
-    if (capElement) {
-        const remaining = 10 - snap.size;
-        capElement.innerText = `${remaining}/10 Slots Remaining`;
-        capElement.style.color = remaining <= 2 ? '#EF4444' : '#10B981';
-        grid.style.opacity = remaining <= 0 ? '0.5' : '1';
-        grid.style.pointerEvents = remaining <= 0 ? 'none' : 'auto';
+// Handle Send OTP button
+document.addEventListener('DOMContentLoaded', function() {
+    const sendOtpForm = document.getElementById('sendOtpForm');
+    if (sendOtpForm) {
+        sendOtpForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            const email = document.getElementById('email').value.trim();
+            
+            if (!email) {
+                showToast('Please enter email or phone', 'error');
+                return;
+            }
+
+            // Generate OTP
+            generatedOTP = generateOTP();
+            registeredEmail = email;
+
+            // Show alert with OTP (for demo purposes)
+            alert(`📋 Demo OTP: ${generatedOTP}\n\nCopy this code and paste it in the verification field.`);
+
+            // Switch to OTP verification step
+            document.getElementById('step1').style.display = 'none';
+            document.getElementById('step2').style.display = 'block';
+            document.getElementById('sentTo').textContent = email;
+            
+            // Focus on OTP input
+            setTimeout(() => document.getElementById('otpInput').focus(), 100);
+        });
     }
 
-    slots.forEach(s => { 
-        s.classList.remove('booked', 'selected', 'displaceable'); 
-        s.classList.add('available'); 
-        s.dataset.ownerRole = "";
-        s.dataset.bookingId = "";
-    });
+    // Handle Back button
+    const backBtn = document.getElementById('backBtn');
+    if (backBtn) {
+        backBtn.addEventListener('click', function(e) {
+            e.preventDefault();
+            document.getElementById('step1').style.display = 'block';
+            document.getElementById('step2').style.display = 'none';
+            document.getElementById('otpInput').value = '';
+            document.getElementById('otpError').textContent = '';
+            document.getElementById('otpError').classList.remove('show');
+        });
+    }
 
-    snap.forEach(d => {
-        const b = d.data();
-        (b.slots || []).forEach(time => {
-            const button = Array.from(slots).find(s => s.innerText.trim() === time);
-            if (button) { 
-                button.classList.remove('available'); 
-                button.classList.add('booked'); 
-                button.dataset.ownerRole = b.userRole || "unknown";
-                button.dataset.bookingId = d.id;
-                if (b.userRole === 'student') button.classList.add('displaceable');
+    // Handle Verify OTP
+    const verifyOtpForm = document.getElementById('verifyOtpForm');
+    if (verifyOtpForm) {
+        verifyOtpForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            const enteredOTP = document.getElementById('otpInput').value.trim();
+
+            if (enteredOTP === generatedOTP) {
+                // OTP is correct - show role selection
+                document.getElementById('step2').style.display = 'none';
+                document.getElementById('step3').style.display = 'block';
+            } else {
+                // OTP is incorrect
+                const errorDiv = document.getElementById('otpError');
+                errorDiv.textContent = '❌ Invalid OTP. Please try again.';
+                errorDiv.classList.add('show');
+                document.getElementById('otpInput').value = '';
+                document.getElementById('otpInput').focus();
             }
         });
-    });
-}
-
-function toggleSlotSelection(slotElement) {
-    const slotText = slotElement.innerText.trim();
-    const role = localStorage.getItem('userRole');
-
-    // Faculty displacement check (Instant for Faculty, or select to displace?)
-    // Following plan: Faculty selects like everyone else.
-    
-    if (slotElement.classList.contains('selected')) {
-        slotElement.classList.remove('selected');
-        selectedSlots = selectedSlots.filter(s => s !== slotText);
-    } else {
-        if (selectedSlots.length >= 4) {
-            showToast("Limit 4 slots per booking", "error");
-            return;
-        }
-        slotElement.classList.add('selected');
-        selectedSlots.push(slotText);
-    }
-    updateSelectionUI();
-}
-
-function updateSelectionUI() {
-    const summary = document.getElementById('selectionSummary');
-    const countEl = document.getElementById('selectionCount');
-    if (!summary || !countEl) return;
-
-    if (selectedSlots.length > 0) {
-        summary.style.display = 'block';
-        countEl.innerText = `${selectedSlots.length} Slots Selected`;
-    } else {
-        summary.style.display = 'none';
     }
 
-    // Refresh visual state of selected slots
-    const slots = document.querySelectorAll('.time-slot');
-    slots.forEach(s => {
-        if (selectedSlots.includes(s.innerText.trim())) {
-            s.classList.add('selected');
-        } else {
-            s.classList.remove('selected');
-        }
-    });
-}
-
-async function finalizeBooking() {
-    const roomId = document.getElementById('resourceSelect')?.value;
-    const date = document.getElementById('bookingDate')?.value;
-    const role = localStorage.getItem('userRole');
-    if (selectedSlots.length === 0) return;
-
-    if (role === 'student' && !roomId.startsWith('room')) {
-        showToast("Students restricted to Classrooms!", "error");
-        return;
-    }
-
-    const filters = { roomId, date };
-    const capacityInfo = isCloudActive() ? await getDocs(query(collection(db, "bookings"), where("roomId", "==", roomId), where("date", "==", date))) : await MOCK_DB.getDocs('bookings', filters);
-    
-    if (capacityInfo.size + selectedSlots.length > 10) {
-        showToast("Capacity exceeded!", "error");
-        return;
-    }
-
-    const overlay = document.getElementById('bookingProcess');
-    if (overlay) overlay.style.display = 'flex';
-
-    try {
-        const payload = {
-            roomId, date, slots: selectedSlots, 
-            userId: currentUser.uid, userRole: role,
-            timestamp: getSafeTimestamp()
-        };
-        if (isCloudActive()) await addDoc(collection(db, "bookings"), payload);
-        else await MOCK_DB.addDoc('bookings', payload);
-
-        showToast("Reservation Finalized!", "success");
-        triggerSuccessHype(null);
-        await postBroadcast(roomId, date, selectedSlots.join(', '));
-        selectedSlots = [];
-        updateSelectionUI();
-    } catch (e) { showToast(e.message, "error"); }
-    finally { if (overlay) overlay.style.display = 'none'; }
-}
-
-function triggerSuccessHype(el) {
-    const burst = document.createElement('div');
-    burst.style.position = 'fixed';
-    burst.style.inset = '0';
-    burst.style.background = 'rgba(99, 102, 241, 0.1)';
-    burst.style.backdropFilter = 'blur(10px)';
-    burst.style.zIndex = '10000';
-    burst.style.display = 'flex';
-    burst.style.alignItems = 'center';
-    burst.style.justifyContent = 'center';
-    burst.innerHTML = `
-        <div class="card animate-in" style="padding: 3rem; text-align: center; border: 2px solid var(--primary);">
-            <div style="font-size: 5rem; margin-bottom: 1.5rem;">🎉</div>
-            <h2 class="text-gradient">Space Secured!</h2>
-            <p class="text-muted mt-2">Your reservation has been broadcasted to the campus feed.</p>
-        </div>
-    `;
-    document.body.appendChild(burst);
-    setTimeout(() => {
-        burst.style.opacity = '0';
-        burst.style.transition = 'opacity 0.5s ease';
-        setTimeout(() => burst.remove(), 500);
-    }, 2000);
-}
-
-function loadMyBookings() {
-    const list = document.getElementById('myBookingsList');
-    if (!list || !currentUser) return;
-
-    const onResult = (snap) => renderMyBookings(snap);
-
-    if (isCloudActive()) {
-        const q = query(collection(db, "bookings"), where("userId", "==", currentUser.uid), orderBy("timestamp", "desc"));
-        onSnapshot(q, onResult);
-    } else {
-        MOCK_DB.onSnapshot('bookings', { userId: currentUser.uid }, onResult);
-    }
-}
-
-function renderMyBookings(snap) {
-    const list = document.getElementById('myBookingsList');
-    if (snap.empty) {
-        list.innerHTML = `
-            <div class="empty-state animate-in">
-                <div class="empty-state-icon">🗓️</div>
-                <div class="empty-state-title">No Reservations</div>
-                <div class="empty-state-msg">Your upcoming bookings will appear here.</div>
-            </div>
-        `;
-        return;
-    }
-    list.innerHTML = '';
-    let delay = 1;
-    snap.forEach(d => {
-        const b = d.data();
-        list.innerHTML += `
-            <div class="card animate-in stagger-${delay}" style="padding: 1.25rem; margin-bottom: 0.75rem;">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <div>
-                        <h4 style="font-size:0.95rem;">${b.roomId.toUpperCase()}</h4>
-                        <p class="text-muted" style="font-size:0.8rem;">${b.date} • ${b.slots[0]}</p>
-                    </div>
-                    <button onclick="cancelBooking('${d.id}')" class="btn btn-outline" style="padding:0.4rem 0.8rem; font-size:0.75rem;">Cancel</button>
-                </div>
-            </div>
-        `;
-        if (delay < 4) delay++;
-    });
-}
-
-window.cancelBooking = async (id) => {
-    if (confirm("Delete this reservation?")) {
-        try {
-            if (isCloudActive()) await deleteDoc(doc(db, "bookings", id));
-            else await MOCK_DB.deleteDoc('bookings', id);
-            showToast("Reservation Deleted", "success");
-        } catch (e) { showToast(e.message, "error"); }
-    }
-};
-
-// --- Utilities ---
-function showToast(msg, type = 'success') {
-    const t = document.createElement('div');
-    t.className = 'toast';
-    t.style.borderLeft = `4px solid ${type === 'success' ? 'var(--success)' : 'var(--error)'}`;
-    t.innerHTML = `<strong>${type === 'success' ? 'SUCCESS' : 'ALERT'}</strong><p style="margin:0; font-size:0.85rem;">${msg}</p>`;
-    document.body.appendChild(t);
-    setTimeout(() => t.remove(), 3000);
-}
-
-async function loadAdminAnalytics() {
-    const totalEl = document.getElementById('statTotalBookings');
-    const loadEl = document.getElementById('statSystemLoad');
-    const topEl = document.getElementById('statTopResource');
-    if (!totalEl) return;
-
-    const todayStr = new Date().toISOString().split('T')[0]; 
-
-    const onResult = (snap) => {
-        const total = snap.size;
-        animateNumber(totalEl, total);
-
-        // Calculate Load (Assuming 5 resources x 10 slots = 50 cap)
-        const loadPercent = Math.min(100, Math.round((total / 50) * 100));
-        loadEl.innerText = `${loadPercent}%`;
-        
-        // Heatmap Processing
-        const stats = {};
-        let max = 0; let top = "None";
-        snap.forEach(d => {
-            const r = d.data().roomId;
-            stats[r] = (stats[r] || 0) + (d.data().slots ? d.data().slots.length : 1);
-            if (stats[r] > max) { max = stats[r]; top = r; }
+    // Handle Resend OTP
+    const resendBtn = document.getElementById('resendBtn');
+    if (resendBtn) {
+        resendBtn.addEventListener('click', function(e) {
+            e.preventDefault();
+            generatedOTP = generateOTP();
+            alert(`📋 New OTP: ${generatedOTP}`);
+            document.getElementById('otpInput').value = '';
+            document.getElementById('otpError').textContent = '';
+            document.getElementById('otpError').classList.remove('show');
+            document.getElementById('otpInput').focus();
         });
-        topEl.innerText = top.replace('-', ' ').toUpperCase();
-        renderHeatmap(stats);
-        renderAdminLogs(snap);
-    };
-
-    if (isCloudActive()) {
-        const q = query(collection(db, "bookings"), where("date", "==", todayStr));
-        onSnapshot(q, onResult);
-    } else {
-        MOCK_DB.onSnapshot('bookings', { date: todayStr }, onResult);
-    }
-}
-
-function renderHeatmap(stats) {
-    const container = document.getElementById('saturationHeatmap');
-    if (!container) return;
-    const resources = ['room-101', 'room-102', 'lab-01', 'lab-02', 'conf-01'];
-    
-    container.innerHTML = '';
-    resources.forEach(r => {
-        const count = stats[r] || 0;
-        const percent = Math.min(100, (count / 10) * 100);
-        const color = percent > 80 ? 'var(--error)' : percent > 50 ? '#F59E0B' : 'var(--success)';
-        
-        container.innerHTML += `
-            <div>
-                <div style="display:flex; justify-content:space-between; font-size:0.75rem; margin-bottom:0.4rem;">
-                    <span style="font-weight:700;">${r.toUpperCase()}</span>
-                    <span class="text-muted">${count}/10 Slots</span>
-                </div>
-                <div style="width:100%; height:8px; background:rgba(255,255,255,0.05); border-radius:4px; overflow:hidden; border:1px solid rgba(255,255,255,0.05);">
-                    <div style="width:${percent}%; height:100%; background:${color}; transition: width 0.5s ease;"></div>
-                </div>
-            </div>
-        `;
-    });
-}
-
-function renderAdminLogs(snap) {
-    const container = document.getElementById('adminLiveLogs');
-    if (!container) return;
-    
-    if (snap.empty) {
-        container.innerHTML = '<p class="text-muted" style="font-size:0.85rem;">Waiting for system activity...</p>';
-        return;
     }
 
-    container.innerHTML = '';
-    snap.forEach(d => {
-        const b = d.data();
-        container.innerHTML += `
-            <div style="padding:0.75rem; border-radius:8px; background:rgba(255,255,255,0.02); border-left:3px solid var(--primary); font-size:0.8rem;">
-                <div style="display:flex; justify-content:space-between; margin-bottom:0.25rem;">
-                    <strong style="color:var(--text-main);">${b.userId.substr(0,8)}...</strong>
-                    <span style="font-size:0.7rem; color:var(--text-muted);">${b.date}</span>
-                </div>
-                <p style="margin:0;">Reserved ${b.roomId.toUpperCase()} for ${b.slots?.length || 1} slots.</p>
-            </div>
-        `;
-    });
-}
+    // Handle Role Selection
+    const userRoleBtn = document.getElementById('userRole');
+    const adminRoleBtn = document.getElementById('adminRole');
 
-function animateNumber(el, target) {
-    let current = parseInt(el.innerText) || 0;
-    if (current === target) return;
-    const step = target > current ? 1 : -1;
-    const timer = setInterval(() => {
-        current += step;
-        el.innerText = current;
-        if (current === target) clearInterval(timer);
-    }, 50);
-}
-
-// --- Phased Skeleton Loading ---
-function applySkeletons() {
-    const cards = document.querySelectorAll('.card:not(.no-skeleton)');
-    cards.forEach(c => {
-        const originalContent = c.innerHTML;
-        c.dataset.original = originalContent;
-        c.classList.add('skeleton');
-        c.style.minHeight = '150px';
-        c.innerHTML = '';
-    });
-
-    setTimeout(() => {
-        cards.forEach(c => {
-            c.classList.remove('skeleton');
-            c.innerHTML = c.dataset.original;
-            c.classList.add('animate-in');
+    if (userRoleBtn) {
+        userRoleBtn.addEventListener('click', function() {
+            selectRole('User');
         });
-    }, 1200);
-}
-
-// --- Resource Filtering ---
-function filterResources(query) {
-    const options = document.querySelectorAll('#resourceSelect option');
-    const term = query.toLowerCase();
-    options.forEach(opt => {
-        const visible = opt.text.toLowerCase().includes(term);
-        opt.style.display = visible ? 'block' : 'none';
-        if (!visible && opt.selected) {
-            // Pick first visible one if current is hidden
-            const first = Array.from(options).find(o => o.style.display !== 'none');
-            if (first) first.selected = true;
-        }
-    });
-}
-
-// --- Bootstrap ---
-document.addEventListener('DOMContentLoaded', () => {
-    handleRouting();
-    applySkeletons(); // Elite Loading Phase
-
-    // Safety Net: Hard-dismiss loader after 1.5s regardless of status
-    setTimeout(revealPage, 1500);
-
-    // Global Search Listener
-    const searchInput = document.getElementById('resourceSearch');
-    if (searchInput) {
-        searchInput.addEventListener('input', (e) => filterResources(e.target.value));
     }
 
-    // Slot Grid Click
-    document.addEventListener('click', (e) => {
-        if (e.target.classList.contains('time-slot')) {
-            if (e.target.classList.contains('available')) {
-                toggleSlotSelection(e.target);
-            } else if (e.target.classList.contains('booked')) {
-                // Check displacement
-                const role = localStorage.getItem('userRole');
-                const ownerRole = e.target.dataset.ownerRole;
-                if (role === 'faculty' && ownerRole === 'student') {
-                    // Logic for displacement remains: faculty can displacement student
-                    // Maybe we allow faculty to select it as an override?
-                    // For now, faculty clicks booked (student) slot -> instant displacement logic
-                    // Or follow simpler: faculty must click confirm for override?
-                    // Let's keep displacement as an instant confirm for better faculty UX
-                    facultyOverride(e.target);
-                } else {
-                    showToast("Slot unavailable", "error");
-                }
-            }
-        }
-    });
-
-    window.finalizeBooking = finalizeBooking;
-
-    // Real-time Grid Update
-    const rSelect = document.getElementById('resourceSelect');
-    const dInput = document.getElementById('bookingDate');
-    if (rSelect && dInput) {
-        const refresh = () => syncBookingGrid(rSelect.value, dInput.value);
-        rSelect.onchange = refresh;
-        dInput.onchange = refresh;
-        refresh();
+    if (adminRoleBtn) {
+        adminRoleBtn.addEventListener('click', function() {
+            selectRole('Admin');
+        });
     }
 });
 
-async function facultyOverride(slotElement) {
-    const roomId = document.getElementById('resourceSelect')?.value;
-    const date = document.getElementById('bookingDate')?.value;
-    const slotText = slotElement.innerText.trim();
-    const bookingId = slotElement.dataset.bookingId;
+// Select role and complete login
+function selectRole(role) {
+    const user = {
+        email: registeredEmail,
+        name: registeredEmail.split('@')[0],
+        role: role,
+        id: Date.now()
+    };
 
-    if (confirm("Faculty Priority: Override this student reservation?")) {
-        try {
-            await deleteDoc(doc(db, "bookings", bookingId));
-            await addDoc(collection(db, "announcements"), {
-                title: "PRIORITY OVERRIDE",
-                message: `Faculty displaced student in ${roomId.toUpperCase()} (${date} @ ${slotText})`,
-                timestamp: getSafeTimestamp()
-            });
-            showToast("Student reservation cleared. You may now select this slot.", "success");
-        } catch (e) { showToast(e.message, "error"); }
+    // Save user if not exists
+    const users = getUsers();
+    const userExists = users.some(u => u.email === user.email);
+    if (!userExists) {
+        users.push(user);
+        saveUsers(users);
+    }
+
+    // Save current session
+    localStorage.setItem('currentUser', JSON.stringify(user));
+
+    // Redirect to dashboard
+    setTimeout(() => {
+        window.location.href = 'dashboard.html';
+    }, 500);
+}
+
+// ===================================
+// SESSION MANAGEMENT
+// ===================================
+
+// Check if user is logged in
+function checkAuthenticationStatus() {
+    const currentUser = getCurrentUser();
+    if (!currentUser) {
+        window.location.href = 'index.html';
+        return null;
+    }
+    return currentUser;
+}
+
+// Logout user
+function logout() {
+    localStorage.removeItem('currentUser');
+    window.location.href = 'index.html';
+}
+
+// ===================================
+// DASHBOARD INITIALIZATION
+// ===================================
+
+document.addEventListener('DOMContentLoaded', function() {
+    // Check authentication
+    const currentUser = checkAuthenticationStatus();
+    if (!currentUser) return;
+
+    // Initialize data
+    initializeData();
+
+    // Set user info in header
+    document.getElementById('userName').textContent = currentUser.name;
+    document.getElementById('userRole').textContent = currentUser.role;
+
+    // Show/hide admin panel based on role
+    const adminLinks = document.querySelectorAll('.admin-only');
+    if (currentUser.role === 'Admin') {
+        adminLinks.forEach(link => link.classList.add('show'));
+        document.querySelector('[data-view="admin"]').style.display = 'flex';
+    }
+
+    // Set minimum date to today
+    const today = new Date().toISOString().split('T')[0];
+    const dateInput = document.getElementById('bookingDate');
+    if (dateInput) {
+        dateInput.min = today;
+    }
+
+    // Setup navigation
+    setupNavigation();
+
+    // Setup booking form
+    setupBookingForm(currentUser);
+
+    // Setup my bookings view
+    setupMyBookingsView(currentUser);
+
+    // Setup admin panel
+    if (currentUser.role === 'Admin') {
+        setupAdminPanel();
+    }
+
+    // Setup logout
+    document.getElementById('logoutBtn').addEventListener('click', logout);
+
+    // Update dashboard stats
+    updateDashboardStats();
+
+    // Display recent bookings
+    displayRecentBookings(currentUser);
+});
+
+// ===================================
+// NAVIGATION
+// ===================================
+
+function setupNavigation() {
+    const navLinks = document.querySelectorAll('.nav-link');
+
+    navLinks.forEach(link => {
+        link.addEventListener('click', function(e) {
+            e.preventDefault();
+
+            // Remove active class from all links
+            navLinks.forEach(l => l.classList.remove('active'));
+
+            // Add active class to clicked link
+            this.classList.add('active');
+
+            // Get view name
+            const viewName = this.getAttribute('data-view');
+            showView(viewName);
+        });
+    });
+}
+
+function showView(viewName) {
+    // Hide all views
+    const views = document.querySelectorAll('.view');
+    views.forEach(view => view.classList.remove('active'));
+
+    // Show selected view
+    const selectedView = document.getElementById(viewName + 'View');
+    if (selectedView) {
+        selectedView.classList.add('active');
+    }
+
+    // Load view-specific data
+    if (viewName === 'my-bookings') {
+        loadMyBookings();
+    } else if (viewName === 'admin') {
+        loadAllBookings();
     }
 }
+
+// ===================================
+// BOOKING FORM
+// ===================================
+
+function setupBookingForm(currentUser) {
+    const bookingForm = document.getElementById('bookingForm');
+    if (!bookingForm) return;
+
+    // Auto-fill user info
+    document.getElementById('formUserName').value = currentUser.name;
+    document.getElementById('formUserEmail').value = currentUser.email;
+
+    // Handle form submission
+    bookingForm.addEventListener('submit', function(e) {
+        e.preventDefault();
+
+        const room = document.getElementById('roomSelect').value;
+        const date = document.getElementById('bookingDate').value;
+        const time = document.getElementById('bookingTime').value;
+
+        if (!room || !date || !time) {
+            showBookingError('Please fill all fields');
+            return;
+        }
+
+        // Check for double booking
+        const bookings = getBookings();
+        const existingBooking = bookings.find(b => 
+            b.room === room && b.date === date && b.time === time && b.status !== 'cancelled'
+        );
+
+        if (existingBooking) {
+            // If current user is Admin, allow override
+            if (currentUser.role === 'Admin') {
+                showOverrideModal(room, date, time, existingBooking, currentUser);
+                return;
+            } else {
+                // Regular user cannot override
+                showBookingError('This slot is already booked. Please select another time.');
+                return;
+            }
+        }
+
+        // Create booking
+        const booking = {
+            id: Date.now(),
+            user: currentUser.name,
+            email: currentUser.email,
+            room: room,
+            date: date,
+            time: time,
+            role: currentUser.role,
+            status: 'active',
+            bookedAt: new Date().toISOString()
+        };
+
+        // Save booking
+        bookings.push(booking);
+        saveBookings(bookings);
+
+        // Show success message
+        showBookingSuccess(`✅ Room ${room} booked successfully for ${date} at ${time}`);
+
+        // Reset form
+        bookingForm.reset();
+    });
+
+    // Update availability when room or date changes
+    const roomSelect = document.getElementById('roomSelect');
+    const dateInput = document.getElementById('bookingDate');
+
+    if (roomSelect) {
+        roomSelect.addEventListener('change', updateAvailability);
+    }
+    if (dateInput) {
+        dateInput.addEventListener('change', updateAvailability);
+    }
+}
+
+function updateAvailability() {
+    const room = document.getElementById('roomSelect').value;
+    const date = document.getElementById('bookingDate').value;
+    const availabilityDiv = document.getElementById('availabilityDisplay');
+
+    if (!room || !date) {
+        availabilityDiv.innerHTML = '<p>Select room and date to see availability</p>';
+        return;
+    }
+
+    const bookings = getBookings();
+    const timeSlots = [
+        '09:00', '10:00', '11:00', '12:00',
+        '13:00', '14:00', '15:00', '16:00'
+    ];
+
+    let html = '';
+    timeSlots.forEach(time => {
+        const isBooked = bookings.some(b => 
+            b.room === room && b.date === date && b.time === time && b.status !== 'cancelled'
+        );
+
+        const slotClass = isBooked ? 'booked' : 'available';
+        const slotText = isBooked ? '🔴 ' : '🟢 ';
+        html += `<div class="time-slot ${slotClass}">${slotText}${time}</div>`;
+    });
+
+    availabilityDiv.innerHTML = html;
+}
+
+function showBookingError(message) {
+    const errorDiv = document.getElementById('bookingError');
+    errorDiv.textContent = message;
+    errorDiv.classList.add('show');
+
+    setTimeout(() => {
+        errorDiv.classList.remove('show');
+    }, 5000);
+}
+
+function showBookingSuccess(message) {
+    const successDiv = document.getElementById('bookingSuccess');
+    successDiv.textContent = message;
+    successDiv.classList.add('show');
+
+    setTimeout(() => {
+        successDiv.classList.remove('show');
+    }, 5000);
+
+    // Also show toast
+    showToast(message, 'success');
+}
+
+// ===================================
+// MY BOOKINGS VIEW
+// ===================================
+
+function setupMyBookingsView(currentUser) {
+    const filterRoom = document.getElementById('filterRoom');
+    if (filterRoom) {
+        filterRoom.addEventListener('input', loadMyBookings);
+    }
+}
+
+function loadMyBookings() {
+    const currentUser = getCurrentUser();
+    const bookings = getBookings();
+    const filter = document.getElementById('filterRoom')?.value.toLowerCase() || '';
+
+    // Filter bookings for current user
+    let userBookings = bookings.filter(b => b.email === currentUser.email);
+
+    // Apply filter
+    if (filter) {
+        userBookings = userBookings.filter(b => 
+            b.room.toLowerCase().includes(filter)
+        );
+    }
+
+    // Sort by date
+    userBookings.sort((a, b) => new Date(b.bookedAt) - new Date(a.bookedAt));
+
+    // Display in table
+    const tableBody = document.getElementById('myBookingsTable');
+    if (!tableBody) return;
+
+    if (userBookings.length === 0) {
+        tableBody.innerHTML = '<tr><td colspan="6" class="empty-state">No bookings found</td></tr>';
+        return;
+    }
+
+    tableBody.innerHTML = userBookings.map(booking => `
+        <tr>
+            <td>${booking.user}</td>
+            <td>${booking.room}</td>
+            <td>${formatDate(booking.date)}</td>
+            <td>${booking.time}</td>
+            <td>
+                <span class="status-badge status-${booking.status.toLowerCase()}">
+                    ${booking.status === 'overridden' ? '⚠️ Overridden' : booking.status === 'cancelled' ? '❌ Cancelled' : '✅ Active'}
+                </span>
+            </td>
+            <td>
+                ${booking.status === 'active' ? `
+                    <div class="action-buttons">
+                        <button class="btn btn-small" onclick="showCancelModal(${booking.id})">Cancel</button>
+                    </div>
+                ` : '<span style="color: var(--text-secondary); font-size: 12px;">No action</span>'}
+            </td>
+        </tr>
+    `).join('');
+}
+
+// ===================================
+// ADMIN PANEL
+// ===================================
+
+function setupAdminPanel() {
+    const adminTabs = document.querySelectorAll('.admin-tab-btn');
+
+    adminTabs.forEach(btn => {
+        btn.addEventListener('click', function() {
+            const tabName = this.getAttribute('data-tab');
+
+            // Remove active from all tabs
+            adminTabs.forEach(b => b.classList.remove('active'));
+            this.classList.add('active');
+
+            // Hide all tab contents
+            document.querySelectorAll('.admin-tab-content').forEach(content => {
+                content.classList.remove('active');
+            });
+
+            // Show selected tab content
+            const tabContent = document.getElementById(tabName + 'Tab');
+            if (tabContent) {
+                tabContent.classList.add('active');
+            }
+
+            // Load data if switching to bookings tab
+            if (tabName === 'all-bookings') {
+                loadAllBookings();
+            }
+        });
+    });
+}
+
+function loadAllBookings() {
+    const bookings = getBookings();
+
+    // Sort by date
+    bookings.sort((a, b) => new Date(b.bookedAt) - new Date(a.bookedAt));
+
+    const tableBody = document.getElementById('allBookingsTable');
+    if (!tableBody) return;
+
+    if (bookings.length === 0) {
+        tableBody.innerHTML = '<tr><td colspan="7" class="empty-state">No bookings found</td></tr>';
+        return;
+    }
+
+    tableBody.innerHTML = bookings.map(booking => `
+        <tr>
+            <td>${booking.user}</td>
+            <td>${booking.room}</td>
+            <td>${formatDate(booking.date)}</td>
+            <td>${booking.time}</td>
+            <td>
+                <span class="status-badge">${booking.role}</span>
+            </td>
+            <td>
+                <span class="status-badge status-${booking.status.toLowerCase()}">
+                    ${booking.status === 'overridden' ? '⚠️ Overridden' : booking.status === 'cancelled' ? '❌ Cancelled' : '✅ Active'}
+                </span>
+            </td>
+            <td>
+                <div class="action-buttons">
+                    ${booking.status === 'active' ? `
+                        <button class="btn btn-small" onclick="showCancelModal(${booking.id})">Cancel</button>
+                    ` : ''}
+                    <button class="btn btn-small" onclick="deleteBooking(${booking.id})">Delete</button>
+                </div>
+            </td>
+        </tr>
+    `).join('');
+}
+
+function deleteBooking(bookingId) {
+    if (confirm('Are you sure you want to permanently delete this booking?')) {
+        const bookings = getBookings();
+        const filtered = bookings.filter(b => b.id !== bookingId);
+        saveBookings(filtered);
+        loadAllBookings();
+        showToast('Booking deleted', 'success');
+    }
+}
+
+// ===================================
+// OVERRIDE & CANCEL BOOKING
+// ===================================
+
+let pendingOverride = null;
+
+function showOverrideModal(room, date, time, existingBooking, adminUser) {
+    pendingOverride = {
+        room, date, time, existingBooking, adminUser
+    };
+
+    const modal = document.getElementById('overrideModal');
+    const info = document.getElementById('overrideInfo');
+
+    info.innerHTML = `
+        <p><strong>Current Booking:</strong></p>
+        <p>User: ${existingBooking.user}</p>
+        <p>Room: ${existingBooking.room}</p>
+        <p>Date: ${formatDate(existingBooking.date)}</p>
+        <p>Time: ${existingBooking.time}</p>
+    `;
+
+    modal.style.display = 'flex';
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    const confirmOverride = document.getElementById('confirmOverride');
+    if (confirmOverride) {
+        confirmOverride.addEventListener('click', function() {
+            if (pendingOverride) {
+                executeOverride();
+            }
+        });
+    }
+
+    const cancelOverride = document.getElementById('cancelOverride');
+    if (cancelOverride) {
+        cancelOverride.addEventListener('click', function() {
+            closeModal('overrideModal');
+            pendingOverride = null;
+        });
+    }
+
+    const closeModals = document.querySelectorAll('.close-modal');
+    closeModals.forEach(btn => {
+        btn.addEventListener('click', function() {
+            this.closest('.modal').style.display = 'none';
+        });
+    });
+});
+
+function executeOverride() {
+    const { room, date, time, existingBooking, adminUser } = pendingOverride;
+
+    const bookings = getBookings();
+
+    // Cancel existing booking
+    const existingIndex = bookings.findIndex(b => b.id === existingBooking.id);
+    if (existingIndex !== -1) {
+        bookings[existingIndex].status = 'overridden';
+        bookings[existingIndex].overriddenAt = new Date().toISOString();
+        bookings[existingIndex].overriddenBy = adminUser.name;
+    }
+
+    // Create new admin booking
+    const adminBooking = {
+        id: Date.now(),
+        user: adminUser.name,
+        email: adminUser.email,
+        room: room,
+        date: date,
+        time: time,
+        role: 'Admin',
+        status: 'active',
+        bookedAt: new Date().toISOString(),
+        overridingUser: existingBooking.user
+    };
+
+    bookings.push(adminBooking);
+    saveBookings(bookings);
+
+    // Close modal
+    closeModal('overrideModal');
+
+    // Show success toast
+    showToast(`⚠️ Admin priority applied. Previous booking overridden.`, 'warning');
+
+    pendingOverride = null;
+}
+
+let pendingCancel = null;
+
+function showCancelModal(bookingId) {
+    pendingCancel = bookingId;
+
+    const bookings = getBookings();
+    const booking = bookings.find(b => b.id === bookingId);
+
+    if (!booking) return;
+
+    const modal = document.getElementById('cancelModal');
+    const info = document.getElementById('cancelInfo');
+
+    info.innerHTML = `
+        <p><strong>Booking Details:</strong></p>
+        <p>Room: ${booking.room}</p>
+        <p>Date: ${formatDate(booking.date)}</p>
+        <p>Time: ${booking.time}</p>
+    `;
+
+    modal.style.display = 'flex';
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    const cancelDelete = document.getElementById('cancelDelete');
+    if (cancelDelete) {
+        cancelDelete.addEventListener('click', function() {
+            if (pendingCancel) {
+                executeCancelBooking();
+            }
+        });
+    }
+
+    const cancelConfirm = document.getElementById('cancelConfirm');
+    if (cancelConfirm) {
+        cancelConfirm.addEventListener('click', function() {
+            closeModal('cancelModal');
+            pendingCancel = null;
+        });
+    }
+});
+
+function executeCancelBooking() {
+    const bookings = getBookings();
+    const index = bookings.findIndex(b => b.id === pendingCancel);
+
+    if (index !== -1) {
+        bookings[index].status = 'cancelled';
+        bookings[index].cancelledAt = new Date().toISOString();
+        saveBookings(bookings);
+
+        closeModal('cancelModal');
+        showToast('Booking cancelled successfully', 'success');
+
+        // Refresh current view
+        const currentUser = getCurrentUser();
+        if (currentUser) {
+            loadMyBookings();
+            loadAllBookings();
+        }
+    }
+
+    pendingCancel = null;
+}
+
+function closeModal(modalId) {
+    const modal = document.getElementById(modalId);
+    if (modal) {
+        modal.style.display = 'none';
+    }
+}
+
+// ===================================
+// DASHBOARD STATS
+// ===================================
+
+function updateDashboardStats() {
+    const bookings = getBookings();
+    const users = getUsers();
+    const activeBookings = bookings.filter(b => b.status === 'active');
+    const availableSlots = (3 * 8) - activeBookings.length; // 3 rooms, 8 slots each
+
+    document.getElementById('totalRooms').textContent = '3';
+    document.getElementById('availableSlots').textContent = Math.max(0, availableSlots);
+    document.getElementById('activeBookings').textContent = activeBookings.length;
+    document.getElementById('totalUsers').textContent = users.length;
+}
+
+function displayRecentBookings(currentUser) {
+    const bookings = getBookings();
+    let recentBookings;
+
+    if (currentUser.role === 'Admin') {
+        // Show all recent bookings for admin
+        recentBookings = bookings.filter(b => b.status === 'active');
+    } else {
+        // Show only user's recent bookings
+        recentBookings = bookings.filter(b => 
+            b.email === currentUser.email && b.status === 'active'
+        );
+    }
+
+    recentBookings.sort((a, b) => new Date(b.bookedAt) - new Date(a.bookedAt));
+    recentBookings = recentBookings.slice(0, 5);
+
+    const container = document.getElementById('recentBookingsContainer');
+    if (!container) return;
+
+    if (recentBookings.length === 0) {
+        container.innerHTML = '<p class="empty-state">No active bookings</p>';
+        return;
+    }
+
+    container.innerHTML = recentBookings.map(booking => `
+        <div class="booking-item">
+            <div class="booking-info">
+                <h4>${booking.room}</h4>
+                <p>${booking.user} • ${formatDate(booking.date)}</p>
+            </div>
+            <div class="booking-time">
+                <p>${booking.time}</p>
+            </div>
+        </div>
+    `).join('');
+}
+
+// ===================================
+// UTILITIES
+// ===================================
+
+// Format date to readable format
+function formatDate(dateString) {
+    const options = { year: 'numeric', month: 'short', day: 'numeric' };
+    return new Date(dateString + 'T00:00:00').toLocaleDateString('en-US', options);
+}
+
+// Show toast notification
+function showToast(message, type = 'success') {
+    const toast = document.getElementById('toast');
+    if (!toast) return;
+
+    toast.textContent = message;
+    toast.className = `toast ${type} show`;
+
+    setTimeout(() => {
+        toast.classList.remove('show');
+    }, 4000);
+}
+
+// ===================================
+// EVENT LISTENERS FOR MODALS
+// ===================================
+
+document.addEventListener('DOMContentLoaded', function() {
+    // Close modal when clicking outside
+    const modals = document.querySelectorAll('.modal');
+    modals.forEach(modal => {
+        modal.addEventListener('click', function(e) {
+            if (e.target === this) {
+                this.style.display = 'none';
+            }
+        });
+    });
+});
+
+// Initialize app on page load
+document.addEventListener('DOMContentLoaded', function() {
+    // Check if we're on login page
+    if (document.getElementById('sendOtpForm')) {
+        // We're on login page
+    }
+    // Check if we're on dashboard page
+    else if (document.getElementById('bookingForm')) {
+        // Dashboard is already initialized above
+    }
+});

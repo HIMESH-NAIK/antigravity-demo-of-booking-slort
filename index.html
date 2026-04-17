@@ -1,35 +1,91 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Sign In - SmartResource</title>
-  <link rel="stylesheet" href="styles.css">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Resource Booking System - Login</title>
+    <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div class="auth-wrapper" style="min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 2rem;">
-    <div class="card" style="width: 100%; max-width: 440px; text-align: center;">
-      <div class="mb-4">
-        <h1 class="nav-brand" style="justify-content: center; font-size: 2.5rem;">SmartResource</h1>
-        <p class="text-muted mt-2">Elite Resource Allocation Platform</p>
-      </div>
+    <div class="login-container">
+        <div class="login-box">
+            <div class="login-header">
+                <h1>Smart Resource Booking</h1>
+                <p>Secure Login with OTP</p>
+            </div>
 
-      <div class="form-group">
-        <label class="form-label">Email Address</label>
-        <input type="email" id="email" class="form-control" placeholder="admin@university.edu">
-      </div>
-      <div class="form-group">
-        <label class="form-label">Password</label>
-        <input type="password" id="password" class="form-control" placeholder="••••••••">
-      </div>
+            <!-- Step 1: Send OTP -->
+            <div id="step1" class="step active">
+                <form id="sendOtpForm">
+                    <div class="form-group">
+                        <label for="email">Email or Phone</label>
+                        <input 
+                            type="text" 
+                            id="email" 
+                            placeholder="Enter email or phone" 
+                            required
+                        >
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-full">Send OTP</button>
+                </form>
+            </div>
 
-      <button id="loginBtn" onclick="handleMockLogin()" class="btn btn-primary" style="width: 100%;">Access System</button>
-      
-      <div class="mt-4" style="border-top: 1px solid var(--border); padding-top: 1.5rem;">
-        <p style="font-size: 0.85rem; color: var(--text-muted);">Internal Access Only</p>
-      </div>
+            <!-- Step 2: Verify OTP -->
+            <div id="step2" class="step" style="display: none;">
+                <div class="step-header">
+                    <button class="back-btn" id="backBtn">← Back</button>
+                    <p>OTP sent to <span id="sentTo"></span></p>
+                </div>
+
+                <div class="otp-info">
+                    <p class="demo-text">📝 Demo OTP shown in alert for testing</p>
+                </div>
+
+                <form id="verifyOtpForm">
+                    <div class="form-group">
+                        <label for="otpInput">Enter 6-digit OTP</label>
+                        <input 
+                            type="text" 
+                            id="otpInput" 
+                            placeholder="000000" 
+                            maxlength="6"
+                            pattern="[0-9]{6}"
+                            required
+                        >
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-full">Verify OTP</button>
+                </form>
+
+                <div id="otpError" class="error-message"></div>
+
+                <div class="resend-container">
+                    <p>Didn't receive OTP? 
+                        <a href="#" id="resendBtn" class="resend-link">Resend</a>
+                    </p>
+                </div>
+            </div>
+
+            <!-- Step 3: Select Role -->
+            <div id="step3" class="step" style="display: none;">
+                <h2>Select Your Role</h2>
+                <p class="role-subtitle">Choose how you'll use the system</p>
+
+                <div class="role-selection">
+                    <button class="role-card" id="userRole">
+                        <div class="role-icon">👤</div>
+                        <div class="role-name">User</div>
+                        <div class="role-desc">Book resources</div>
+                    </button>
+                    <button class="role-card" id="adminRole">
+                        <div class="role-icon">⚙️</div>
+                        <div class="role-name">Admin</div>
+                        <div class="role-desc">Manage all bookings</div>
+                    </button>
+                </div>
+            </div>
+        </div>
     </div>
-  </div>
-  <script type="module" src="script.js"></script>
+
+    <script src="script.js"></script>
 </body>
 </html>
